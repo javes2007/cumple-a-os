@@ -4,10 +4,14 @@ import { Compass, MapPin, Sparkles, Star } from "lucide-react";
 import type { StorySection } from "../data/storyContent";
 import type { CustomPhotoMap } from "../utils/photoStorage";
 import { CompassRose } from "./CompassRose";
+import { MapCharacter, type CharacterMood } from "./MapCharacter";
+
+export type TravelPhase = "resting" | "fetching" | "pulling";
 
 interface JourneyMapProps {
   sections: StorySection[];
   currentIndex: number;
+  travelPhase?: TravelPhase;
   customPhotos: CustomPhotoMap;
   onSelectSection: (index: number) => void;
   onSparkleBurst?: () => void;
@@ -51,6 +55,7 @@ const MAP_SECRETS: SecretNote[] = [
 export function JourneyMap({
   sections,
   currentIndex,
+  travelPhase = "resting",
   customPhotos,
   onSelectSection,
   onSparkleBurst,
@@ -234,7 +239,38 @@ export function JourneyMap({
     return d;
   };
 
-  const activePos = sections[currentIndex]?.mapPos ?? { x: 18, y: 74 };
+  const currSection = sections[currentIndex];
+  const nextIndex =
+    currentIndex < sections.length - 1 ? currentIndex + 1 : currentIndex;
+  const nextSection = sections[nextIndex];
+  const currPos = currSection?.mapPos ?? { x: 18, y: 74 };
+  const nextPos = nextSection?.mapPos ?? currPos;
+
+  // Compute little traveler coordinates and mood based on travelPhase
+  let charX = currPos.x;
+  let charY = currPos.y;
+  let charMood: CharacterMood = currSection?.isCelebration
+    ? "celebrating"
+    : "listening";
+  let charFacing: "left" | "right" =
+    nextPos.x >= currPos.x ? "right" : "left";
+  let charCaption: string | undefined;
+
+  if (travelPhase === "fetching") {
+    // Runs across the map to the next pin
+    charX = nextPos.x - 4;
+    charY = nextPos.y;
+    charMood = "running";
+    charFacing = nextPos.x >= currPos.x ? "right" : "left";
+    charCaption = "¡Buscando la siguiente!";
+  } else if (travelPhase === "pulling") {
+    // Leans back pulling the next section along the route
+    charX = (currPos.x + nextPos.x) / 2;
+    charY = (currPos.y + nextPos.y) / 2;
+    charMood = "pulling";
+    charFacing = nextPos.x >= currPos.x ? "right" : "left";
+    charCaption = "¡Jalando tu sorpresa!";
+  }
 
   return (
     <div className="relative h-[530px] w-full overflow-hidden rounded-[28px] border border-[#f3c97b]/22 bg-[#110a1f]/80 shadow-[0_24px_64px_rgba(0,0,0,0.55)] backdrop-blur-md xl:h-[570px]">
@@ -249,7 +285,7 @@ export function JourneyMap({
         }}
       />
 
-      {/* Topographic contour rings + SVG path */}
+      {/* Topographic contour rings + SVG path + golden pull tether */}
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
@@ -309,6 +345,22 @@ export function JourneyMap({
           />
         )}
 
+        {/* Glowing golden rope tether when pulling next stop */}
+        {travelPhase === "pulling" && (
+          <motion.line
+            initial={{ opacity: 0 }}
+            animate={{ opacity: [0.6, 1, 0.6] }}
+            transition={{ duration: 0.5, repeat: Infinity }}
+            x1={charX}
+            y1={charY}
+            x2={nextPos.x}
+            y2={nextPos.y}
+            stroke="#f3c97b"
+            strokeWidth="0.85"
+            strokeDasharray="1.5 1"
+          />
+        )}
+
         <defs>
           <linearGradient id="trailGrad" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#f4b8ce" />
@@ -316,24 +368,6 @@ export function JourneyMap({
           </linearGradient>
         </defs>
       </svg>
-
-      {/* Moving Glowing Traveler Beacon across the map */}
-      <motion.div
-        aria-hidden="true"
-        animate={{
-          left: `${activePos.x}%`,
-          top: `${activePos.y}%`,
-        }}
-        transition={{
-          type: "spring",
-          stiffness: 75,
-          damping: 16,
-          mass: 0.9,
-        }}
-        className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2"
-      >
-        <div className="h-16 w-16 rounded-full bg-[#f3c97b]/20 blur-md" />
-      </motion.div>
 
       {/* Map Header & Compass */}
       <div className="pointer-events-none absolute left-5 top-4 z-10 flex items-center gap-2">
@@ -393,12 +427,23 @@ export function JourneyMap({
       {sections.map((section, idx) => {
         const isActive = idx === currentIndex;
         const isVisited = idx < currentIndex;
+        const isBeingPulled =
+          travelPhase === "pulling" && idx === nextIndex;
         const photoSrc = customPhotos[section.id] || section.defaultPhoto;
         const placeCardAbove = section.mapPos.y > 52;
 
         return (
-          <div
+          <motion.div
             key={section.id}
+            animate={
+              isBeingPulled
+                ? {
+                    scale: [1, 1.08, 1.04],
+                    x: [0, -6, -3],
+                  }
+                : { scale: 1, x: 0 }
+            }
+            transition={{ duration: 0.6 }}
             style={{
               left: `${section.mapPos.x}%`,
               top: `${section.mapPos.y}%`,
@@ -416,14 +461,14 @@ export function JourneyMap({
               className={`group absolute left-1/2 -translate-x-1/2 cursor-pointer transition-all duration-300 focus-visible:outline-2 focus-visible:outline-[#f3c97b] ${
                 placeCardAbove ? "bottom-7" : "top-7"
               } ${
-                isActive
+                isActive || isBeingPulled
                   ? "z-30 scale-105"
                   : "z-20 opacity-85 hover:z-30 hover:scale-105 hover:opacity-100"
               }`}
             >
               <div
                 className={`w-28 rounded-xl border p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.65)] transition-all duration-300 xl:w-32 ${
-                  isActive
+                  isActive || isBeingPulled
                     ? "border-[#f3c97b] bg-[#241638]/95 shadow-[0_0_26px_rgba(243,201,123,0.28)]"
                     : "border-white/15 bg-[#170f26]/90 group-hover:border-[#f4b8ce]/55"
                 }`}
@@ -473,9 +518,29 @@ export function JourneyMap({
               )}
               <span className="relative z-10">{section.pinSymbol}</span>
             </button>
-          </div>
+          </motion.div>
         );
       })}
+
+      {/* Animated Running & Pulling Little Messenger Character on the Map */}
+      <motion.div
+        animate={{
+          left: `${charX}%`,
+          top: `${charY}%`,
+        }}
+        transition={{
+          duration: travelPhase === "fetching" ? 0.95 : 0.85,
+          ease: [0.22, 1, 0.36, 1],
+        }}
+        className="absolute z-35 -translate-x-1/2 -translate-y-1/2 translate-x-6 -translate-y-3"
+      >
+        <MapCharacter
+          mood={charMood}
+          facing={charFacing}
+          size="md"
+          caption={charCaption}
+        />
+      </motion.div>
 
       {/* Bottom coordinate & secret discovery footer */}
       <div className="pointer-events-none absolute bottom-3 left-5 right-5 flex items-center justify-between text-[11px] text-[#b4a0c4]/85">

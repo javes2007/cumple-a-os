@@ -15,6 +15,7 @@ class SpanishVoiceEngine {
   private usingSpeechSynthesis = false;
   private currentAbort: AbortController | null = null;
   private listeners = new Set<StatusListener>();
+  private serverTtsBlockedUntil = 0;
 
   constructor() {
     if (typeof window !== "undefined") {
@@ -26,7 +27,11 @@ class SpanishVoiceEngine {
         }
       });
       this.audioEl.addEventListener("pause", () => {
-        if (!this.usingSpeechSynthesis && this.status === "playing" && !this.audioEl?.ended) {
+        if (
+          !this.usingSpeechSynthesis &&
+          this.status === "playing" &&
+          !this.audioEl?.ended
+        ) {
           this.setStatus("paused");
         }
       });
@@ -35,6 +40,11 @@ class SpanishVoiceEngine {
           this.setStatus("playing");
         }
       });
+
+      // Warm up SpeechSynthesis voice list early so voices are ready if fallback is needed
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.getVoices();
+      }
     }
   }
 
@@ -64,10 +74,21 @@ class SpanishVoiceEngine {
     if (this.audioEl) {
       this.audioEl.muted = muted;
     }
-    if (muted && this.usingSpeechSynthesis && typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (
+      muted &&
+      this.usingSpeechSynthesis &&
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window
+    ) {
       window.speechSynthesis.cancel();
       this.setStatus("paused");
-    } else if (!muted && this.usingSpeechSynthesis && this.status === "paused" && this.activeSectionId && this.activeText) {
+    } else if (
+      !muted &&
+      this.usingSpeechSynthesis &&
+      this.status === "paused" &&
+      this.activeSectionId &&
+      this.activeText
+    ) {
       void this.playSection(this.activeSectionId, this.activeText);
     }
   }
@@ -93,10 +114,19 @@ class SpanishVoiceEngine {
     this.setStatus("idle");
   }
 
-  private async fetchAudioUrl(sectionId: string, text: string, signal?: AbortSignal): Promise<string | null> {
+  private async fetchAudioUrl(
+    sectionId: string,
+    text: string,
+    signal?: AbortSignal
+  ): Promise<string | null> {
     const key = `${sectionId}:${text}`;
     const cached = this.clientCache.get(key);
     if (cached) return cached;
+
+    // Skip server call if we already hit a rate limit / unavailable cooldown
+    if (Date.now() < this.serverTtsBlockedUntil) {
+      return null;
+    }
 
     const existing = this.inflightFetches.get(key);
     if (existing) return existing;
@@ -110,6 +140,9 @@ class SpanishVoiceEngine {
           signal,
         });
         if (!res.ok) {
+          if (res.status === 429 || res.status === 503) {
+            this.serverTtsBlockedUntil = Date.now() + 10 * 60 * 1000;
+          }
           return null;
         }
         const blob = await res.blob();
@@ -131,15 +164,20 @@ class SpanishVoiceEngine {
   }
 
   public prefetch(sectionId: string, text: string) {
-    void this.fetchAudioUrl(sectionId, text);
+    if (Date.now() >= this.serverTtsBlockedUntil) {
+      void this.fetchAudioUrl(sectionId, text);
+    }
   }
 
   private pickBestSpanishMasculineVoice(): SpeechSynthesisVoice | null {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+    if (typeof window === "undefined" || !("speechSynthesis" in window))
+      return null;
     const voices = window.speechSynthesis.getVoices();
     if (!voices.length) return null;
 
-    const spanishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("es"));
+    const spanishVoices = voices.filter((v) =>
+      v.lang.toLowerCase().startsWith("es")
+    );
     if (!spanishVoices.length) return null;
 
     const preferredMaleKeywords = [
@@ -165,9 +203,10 @@ class SpanishVoiceEngine {
       "google",
     ];
 
-    // Prefer non-compact/natural voices matching masculine Spanish names
     for (const kw of preferredMaleKeywords) {
-      const match = spanishVoices.find((v) => v.name.toLowerCase().includes(kw));
+      const match = spanishVoices.find((v) =>
+        v.name.toLowerCase().includes(kw)
+      );
       if (match) return match;
     }
 
@@ -188,36 +227,60 @@ class SpanishVoiceEngine {
       return;
     }
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "es-ES";
-    utterance.rate = 0.94;
-    utterance.pitch = 0.88; // Slightly warmer, lower masculine timbre
-    utterance.volume = 1;
+    const speakNow = () => {
+      if (this.activeRunId !== runId) return;
 
-    const voice = this.pickBestSpanishMasculineVoice();
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "es-ES";
+      utterance.rate = 0.94;
+      utterance.pitch = 0.88;
+      utterance.volume = 1;
+
+      const voice = this.pickBestSpanishMasculineVoice();
+      if (voice) {
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+      }
+
+      utterance.onstart = () => {
+        if (this.activeRunId === runId) {
+          this.setStatus("playing");
+        }
+      };
+      utterance.onend = () => {
+        if (this.activeRunId === runId) {
+          this.setStatus("ended");
+        }
+      };
+      utterance.onerror = () => {
+        if (this.activeRunId === runId) {
+          this.setStatus("ended");
+        }
+      };
+
+      this.setStatus("playing");
+      window.speechSynthesis.speak(utterance);
+    };
+
+    if (window.speechSynthesis.getVoices().length === 0) {
+      let spoken = false;
+      const onVoices = () => {
+        if (spoken) return;
+        spoken = true;
+        window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
+        speakNow();
+      };
+      window.speechSynthesis.addEventListener("voiceschanged", onVoices);
+      window.setTimeout(() => {
+        if (!spoken) {
+          spoken = true;
+          window.speechSynthesis.removeEventListener("voiceschanged", onVoices);
+          speakNow();
+        }
+      }, 250);
+    } else {
+      speakNow();
     }
-
-    utterance.onstart = () => {
-      if (this.activeRunId === runId) {
-        this.setStatus("playing");
-      }
-    };
-    utterance.onend = () => {
-      if (this.activeRunId === runId) {
-        this.setStatus("ended");
-      }
-    };
-    utterance.onerror = () => {
-      if (this.activeRunId === runId) {
-        this.setStatus("ended");
-      }
-    };
-
-    this.setStatus("playing");
-    window.speechSynthesis.speak(utterance);
   }
 
   public async playSection(sectionId: string, text: string): Promise<void> {
@@ -230,7 +293,11 @@ class SpanishVoiceEngine {
     const controller = new AbortController();
     this.currentAbort = controller;
 
-    const audioUrl = await this.fetchAudioUrl(sectionId, text, controller.signal);
+    const audioUrl = await this.fetchAudioUrl(
+      sectionId,
+      text,
+      controller.signal
+    );
     if (this.activeRunId !== runId) {
       return;
     }
@@ -249,20 +316,22 @@ class SpanishVoiceEngine {
         return;
       } catch {
         if (this.activeRunId !== runId) return;
-        // If HTMLAudio play fails (e.g. before gesture), reflect paused state
         this.setStatus("paused");
         return;
       }
     }
 
-    // Fallback to browser SpeechSynthesis if server TTS unavailable
     this.playWithSpeechSynthesis(text, runId);
   }
 
   public async togglePlayPause(): Promise<void> {
     if (!this.activeSectionId || !this.activeText) return;
 
-    if (this.usingSpeechSynthesis && typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (
+      this.usingSpeechSynthesis &&
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window
+    ) {
       if (this.status === "playing") {
         window.speechSynthesis.pause();
         this.setStatus("paused");

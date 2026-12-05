@@ -5,7 +5,8 @@ import type { StorySection } from "../data/storyContent";
 import type { VoiceStatus } from "../audio/voiceEngine";
 import type { CustomPhotoMap } from "../utils/photoStorage";
 import { BirthdayCake } from "./BirthdayCake";
-import { JourneyMap } from "./JourneyMap";
+import { JourneyMap, type TravelPhase } from "./JourneyMap";
+import { MapCharacter } from "./MapCharacter";
 
 interface StoryStageProps {
   sections: StorySection[];
@@ -13,6 +14,7 @@ interface StoryStageProps {
   section: StorySection;
   direction: number;
   voiceStatus: VoiceStatus;
+  travelPhase: TravelPhase;
   customPhotos: CustomPhotoMap;
   onSelectSection: (index: number) => void;
   onUploadPhoto: (sectionId: string, file: File) => Promise<void>;
@@ -37,6 +39,7 @@ export function StoryStage({
   section,
   direction,
   voiceStatus,
+  travelPhase,
   customPhotos,
   onSelectSection,
   onUploadPhoto,
@@ -52,6 +55,8 @@ export function StoryStage({
   const isSpeaking = voiceStatus === "playing";
   const activePhoto = customPhotos[section.id] || section.defaultPhoto;
   const hasCustomPhoto = Boolean(customPhotos[section.id]);
+  const nextSection =
+    currentIndex < sections.length - 1 ? sections[currentIndex + 1] : null;
 
   useEffect(() => {
     onModalOpenChange?.(showMobileMapModal || lightboxOpen);
@@ -89,7 +94,7 @@ export function StoryStage({
       />
 
       {/* Mobile Interactive Mini-Map Bar + Full Map Button */}
-      <div className="relative z-20 mb-3 flex w-full max-w-xl items-center justify-between gap-2 rounded-2xl border border-[#f3c97b]/22 bg-[#140e22]/85 px-3 py-2 backdrop-blur-md lg:hidden">
+      <div className="relative z-20 mb-2 flex w-full max-w-xl items-center justify-between gap-2 rounded-2xl border border-[#f3c97b]/22 bg-[#140e22]/85 px-3 py-2 backdrop-blur-md lg:hidden">
         <div className="flex items-center gap-1 overflow-x-auto">
           {sections.map((s, idx) => {
             const active = idx === currentIndex;
@@ -140,6 +145,7 @@ export function StoryStage({
           <JourneyMap
             sections={sections}
             currentIndex={currentIndex}
+            travelPhase={travelPhase}
             customPhotos={customPhotos}
             onSelectSection={onSelectSection}
             onSparkleBurst={onCelebrateBurst}
@@ -147,14 +153,85 @@ export function StoryStage({
           />
         </div>
 
-        {/* Right Column (All viewports): Active Map Stop Story + Photo / Celebration */}
+        {/* Right Column (All viewports): Active Map Stop Story + Running Companion */}
         <div className="lg:col-span-6">
+          {/* Interactive Companion Runner Strip right above/beside the active card (visible on Android & Desktop) */}
+          <div className="relative mx-auto mb-1 flex h-14 w-full max-w-xl items-center justify-center overflow-visible">
+            <motion.div
+              animate={
+                travelPhase === "fetching"
+                  ? { x: [0, 120] }
+                  : travelPhase === "pulling"
+                  ? { x: [120, 10] }
+                  : { x: 0 }
+              }
+              transition={{
+                duration: travelPhase === "resting" ? 0.5 : 0.95,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              className="relative flex items-center"
+            >
+              <MapCharacter
+                mood={
+                  travelPhase === "fetching"
+                    ? "running"
+                    : travelPhase === "pulling"
+                    ? "pulling"
+                    : section.isCelebration
+                    ? "celebrating"
+                    : "listening"
+                }
+                facing="right"
+                size="md"
+                caption={
+                  travelPhase === "fetching"
+                    ? "¡Voy por la siguiente!"
+                    : travelPhase === "pulling"
+                    ? "¡Aquí la traigo!"
+                    : undefined
+                }
+              />
+
+              {/* Visual golden rope + incoming mini stop badge being pulled in */}
+              <AnimatePresence>
+                {travelPhase === "pulling" && nextSection && (
+                  <motion.div
+                    initial={{ opacity: 0, x: 10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0 }}
+                    className="flex items-center"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-0.5 w-10 border-t-2 border-dashed border-[#f3c97b] shadow-[0_0_8px_rgba(243,201,123,0.8)] sm:w-14"
+                    />
+                    <span className="rounded-full border border-[#f3c97b]/65 bg-[#241538] px-2.5 py-1 text-[11px] font-semibold text-[#fbe5b4] shadow-[0_0_16px_rgba(243,201,123,0.35)] whitespace-nowrap">
+                      {nextSection.chapterLabel}
+                    </span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          </div>
+
           <AnimatePresence mode="wait">
             <motion.div
               key={section.id}
-              initial={{ opacity: 0, y: direction >= 0 ? 18 : -18, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: direction >= 0 ? -14 : 14, scale: 0.985 }}
+              initial={{
+                opacity: 0,
+                x: direction >= 0 ? 55 : -55,
+                scale: 0.97,
+              }}
+              animate={{
+                opacity: travelPhase === "pulling" ? 0.45 : 1,
+                x: travelPhase === "pulling" ? -18 : 0,
+                scale: travelPhase === "pulling" ? 0.96 : 1,
+              }}
+              exit={{
+                opacity: 0,
+                x: direction >= 0 ? -55 : 55,
+                scale: 0.97,
+              }}
               transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
               className="mx-auto flex w-full max-w-xl flex-col items-center text-center"
             >
@@ -276,7 +353,6 @@ export function StoryStage({
                       }}
                       className="relative my-4 w-full max-w-[300px] rounded-2xl border border-[#f3c97b]/30 bg-[#1a112a]/95 p-2 shadow-[0_18px_40px_rgba(0,0,0,0.55)] sm:max-w-[330px]"
                     >
-                      {/* Map Pin Ornament at top center of photo */}
                       <span
                         aria-hidden="true"
                         className="absolute -top-2 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-[#fff4d4] bg-[#e58fb3] shadow-[0_2px_10px_rgba(243,201,123,0.8)]"
@@ -302,7 +378,6 @@ export function StoryStage({
 
                         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090611]/45 via-transparent to-transparent" />
 
-                        {/* Discreet photo swap button */}
                         <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
                           {hasCustomPhoto && (
                             <button
@@ -354,7 +429,6 @@ export function StoryStage({
                       </motion.p>
                     ))}
 
-                    {/* Subtle Voice Waveform Indicator */}
                     <div className="flex min-h-[16px] items-center justify-center pt-1">
                       {isSpeaking && (
                         <div
@@ -409,6 +483,7 @@ export function StoryStage({
               <JourneyMap
                 sections={sections}
                 currentIndex={currentIndex}
+                travelPhase={travelPhase}
                 customPhotos={customPhotos}
                 onSelectSection={(idx) => {
                   onSelectSection(idx);

@@ -10,12 +10,14 @@ import {
 import type { VoiceStatus } from "../audio/voiceEngine";
 import type { StorySection } from "../data/storyContent";
 
+import type { TravelPhase } from "./JourneyMap";
+
 interface NavigationDockProps {
   sections: StorySection[];
   currentIndex: number;
   voiceStatus: VoiceStatus;
   autoAdvance: boolean;
-  advancingNext: boolean;
+  travelPhase: TravelPhase;
   onPrev: () => void;
   onNext: () => void;
   onSelectSection: (index: number) => void;
@@ -30,7 +32,7 @@ export function NavigationDock({
   currentIndex,
   voiceStatus,
   autoAdvance,
-  advancingNext,
+  travelPhase,
   onPrev,
   onNext,
   onSelectSection,
@@ -50,11 +52,15 @@ export function NavigationDock({
       aria-label="Controles de navegación y narración"
       className="fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-1.5 px-3 pb-3 pt-1 sm:px-6 sm:pb-5"
     >
-      {/* Subtle auto-advance countdown notice when moving automatically to next stop */}
-      {advancingNext && !isLast && (
+      {/* Subtle auto-advance countdown notice when character is running/pulling */}
+      {travelPhase !== "resting" && !isLast && (
         <div className="flex items-center gap-2 rounded-full border border-[#f3c97b]/35 bg-[#1b112c]/90 px-3 py-1 text-[11px] font-medium text-[#fbe5b4] backdrop-blur-md">
           <Sparkles className="h-3 w-3 animate-pulse text-[#f3c97b]" />
-          <span>Viajando a la siguiente parada...</span>
+          <span>
+            {travelPhase === "fetching"
+              ? "Buscando la siguiente parada..."
+              : "Trayendo la siguiente sorpresa..."}
+          </span>
         </div>
       )}
 

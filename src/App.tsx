@@ -14,6 +14,7 @@ import { IntroView } from "./components/IntroView";
 import { TopBar } from "./components/TopBar";
 import { StoryStage } from "./components/StoryStage";
 import { NavigationDock } from "./components/NavigationDock";
+import type { TravelPhase } from "./components/JourneyMap";
 
 export default function App() {
   const [hasStarted, setHasStarted] = useState(false);
@@ -26,7 +27,7 @@ export default function App() {
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const [autoAdvance, setAutoAdvance] = useState(true);
-  const [advancingNext, setAdvancingNext] = useState(false);
+  const [travelPhase, setTravelPhase] = useState<TravelPhase>("resting");
   const [modalOpen, setModalOpen] = useState(false);
 
   const [burstTrigger, setBurstTrigger] = useState(0);
@@ -53,17 +54,11 @@ export default function App() {
     };
   }, []);
 
-  // Pre-warm Section 1 narration while visitor is reading the mysterious intro
-  useEffect(() => {
-    const first = STORY_SECTIONS[0];
-    voiceEngine.prefetch(first.id, first.narration);
-  }, []);
-
-  // Trigger narration & prefetch next section whenever active section changes
+  // Trigger narration whenever active section changes
   useEffect(() => {
     if (!hasStarted) return;
 
-    setAdvancingNext(false);
+    setTravelPhase("resting");
     const section = STORY_SECTIONS[currentIndex];
     musicEngine.setCelebrationMode(Boolean(section.isCelebration));
 
@@ -72,44 +67,54 @@ export default function App() {
     }
 
     void voiceEngine.playSection(section.id, section.narration);
-
-    const nextSection = STORY_SECTIONS[currentIndex + 1];
-    if (nextSection) {
-      voiceEngine.prefetch(nextSection.id, nextSection.narration);
-    }
   }, [hasStarted, currentIndex]);
 
-  // Automatic sequence progression: advances to the next stop on the map after narration finishes
+  // Automatic sequence with little runner: resting -> fetching (runs to next) -> pulling (brings next) -> advance
   useEffect(() => {
     if (!hasStarted || !autoAdvance || isLastSection || modalOpen) {
-      setAdvancingNext(false);
+      setTravelPhase("resting");
       return;
     }
 
-    // Primary trigger: narration finished naturally
-    if (voiceStatus === "ended") {
-      setAdvancingNext(true);
-      const timer = window.setTimeout(() => {
+    const startFetchAndPull = () => {
+      setTravelPhase("fetching");
+      const pullTimer = window.setTimeout(() => {
+        setTravelPhase("pulling");
+      }, 1050);
+      const advanceTimer = window.setTimeout(() => {
+        setTravelPhase("resting");
         setDirection(1);
         setCurrentIndex((prev) =>
           prev < STORY_SECTIONS.length - 1 ? prev + 1 : prev
         );
-      }, 2100);
+      }, 2150);
+
       return () => {
-        clearTimeout(timer);
-        setAdvancingNext(false);
+        clearTimeout(pullTimer);
+        clearTimeout(advanceTimer);
+      };
+    };
+
+    if (voiceStatus === "ended") {
+      const cleanup = startFetchAndPull();
+      return () => {
+        cleanup();
+        setTravelPhase("resting");
       };
     }
 
-    // Fallback trigger when voice is muted in SpeechSynthesis mode (paused immediately on start)
+    // Fallback when voice is muted in browser SpeechSynthesis mode
     if (voiceMuted && voiceStatus === "paused") {
-      const fallbackTimer = window.setTimeout(() => {
-        setDirection(1);
-        setCurrentIndex((prev) =>
-          prev < STORY_SECTIONS.length - 1 ? prev + 1 : prev
-        );
-      }, 7500);
-      return () => clearTimeout(fallbackTimer);
+      let cleanupRun: (() => void) | undefined;
+      const readWaitTimer = window.setTimeout(() => {
+        cleanupRun = startFetchAndPull();
+      }, 6500);
+
+      return () => {
+        clearTimeout(readWaitTimer);
+        cleanupRun?.();
+        setTravelPhase("resting");
+      };
     }
   }, [hasStarted, autoAdvance, isLastSection, modalOpen, voiceStatus, voiceMuted]);
 
@@ -142,7 +147,7 @@ export default function App() {
       ) {
         return;
       }
-      setAdvancingNext(false);
+      setTravelPhase("resting");
       setDirection(nextIdx > currentIndex ? 1 : -1);
       setCurrentIndex(nextIdx);
     },
@@ -158,7 +163,7 @@ export default function App() {
   }, [currentIndex, goToSection]);
 
   const handleRestartStory = useCallback(() => {
-    setAdvancingNext(false);
+    setTravelPhase("resting");
     voiceEngine.stop();
     musicEngine.setCelebrationMode(false);
     setDirection(-1);
@@ -316,6 +321,7 @@ export default function App() {
             section={currentSection}
             direction={direction}
             voiceStatus={voiceStatus}
+            travelPhase={travelPhase}
             customPhotos={customPhotos}
             onSelectSection={goToSection}
             onUploadPhoto={handleUploadPhoto}
@@ -333,7 +339,7 @@ export default function App() {
           currentIndex={currentIndex}
           voiceStatus={voiceStatus}
           autoAdvance={autoAdvance}
-          advancingNext={advancingNext}
+          travelPhase={travelPhase}
           onPrev={handlePrev}
           onNext={handleNext}
           onSelectSection={goToSection}

@@ -26,7 +26,9 @@ export default function App() {
   const [musicVolume, setMusicVolume] = useState(0.42);
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
-  const [autoAdvance, setAutoAdvance] = useState(true);
+  // Keep the experience under Yeribeth's control: narration advances only
+  // when she chooses the next section.
+  const [autoAdvance, setAutoAdvance] = useState(false);
   const [travelPhase, setTravelPhase] = useState<TravelPhase>("resting");
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -41,7 +43,6 @@ export default function App() {
   const currentSection = STORY_SECTIONS[currentIndex];
   const isLastSection = currentIndex >= STORY_SECTIONS.length - 1;
 
-  // Subscribe to voice engine status & duck background piano when narrating
   useEffect(() => {
     const unsubscribe = voiceEngine.subscribe((nextStatus) => {
       setVoiceStatus(nextStatus);
@@ -54,7 +55,6 @@ export default function App() {
     };
   }, []);
 
-  // Trigger narration whenever active section changes
   useEffect(() => {
     if (!hasStarted) return;
 
@@ -69,7 +69,6 @@ export default function App() {
     void voiceEngine.playSection(section.id, section.narration);
   }, [hasStarted, currentIndex]);
 
-  // Automatic sequence with little runner: resting -> fetching (runs to next) -> pulling (brings next) -> advance
   useEffect(() => {
     if (!hasStarted || !autoAdvance || isLastSection || modalOpen) {
       setTravelPhase("resting");
@@ -103,7 +102,6 @@ export default function App() {
       };
     }
 
-    // Fallback when voice is muted in browser SpeechSynthesis mode
     if (voiceMuted && voiceStatus === "paused") {
       let cleanupRun: (() => void) | undefined;
       const readWaitTimer = window.setTimeout(() => {
@@ -123,7 +121,6 @@ export default function App() {
     setRevealing(true);
     setBurstTrigger((c) => c + 1);
 
-    // Start emotional piano music strictly on user gesture
     musicEngine.setVolume(musicVolume);
     musicEngine.setEnabled(musicEnabled);
     if (musicEnabled) {
@@ -219,7 +216,6 @@ export default function App() {
     });
   }, []);
 
-  // Keyboard Arrow navigation
   useEffect(() => {
     if (!hasStarted) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -233,7 +229,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [hasStarted, handleNext, handlePrev]);
 
-  // Mobile horizontal swipe gestures
   const handleTouchStart = (e: React.TouchEvent) => {
     if (!hasStarted || modalOpen || e.touches.length !== 1) return;
     touchStartX.current = e.touches[0].clientX;
@@ -266,8 +261,8 @@ export default function App() {
   const canvasMode = !hasStarted
     ? "intro"
     : currentSection.isCelebration
-    ? "celebration"
-    : "story";
+      ? "celebration"
+      : "story";
 
   return (
     <main
@@ -275,10 +270,8 @@ export default function App() {
       onTouchEnd={handleTouchEnd}
       className="relative min-h-[100dvh] w-full overflow-hidden bg-[#090611] text-[#f7f1f6]"
     >
-      {/* Background atmospheric canvas: stars, golden particles, petals, hearts & confetti */}
       <AmbientCanvas mode={canvasMode} burstTrigger={burstTrigger} />
 
-      {/* Luminous transition flash during surprise reveal */}
       <AnimatePresence>
         {revealing && (
           <motion.div
@@ -296,7 +289,6 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Top Audio & Progress Header (shown once surprise begins) */}
       {hasStarted && (
         <TopBar
           currentIndex={currentIndex}
@@ -310,7 +302,6 @@ export default function App() {
         />
       )}
 
-      {/* Main Content Stage */}
       <AnimatePresence mode="wait">
         {!hasStarted ? (
           <IntroView onReveal={handleRevealSurprise} />
@@ -332,7 +323,6 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Bottom Navigation & Voice Dock (shown once surprise begins) */}
       {hasStarted && (
         <NavigationDock
           sections={STORY_SECTIONS}

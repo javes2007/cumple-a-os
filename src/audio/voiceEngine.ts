@@ -180,27 +180,11 @@ class SpanishVoiceEngine {
     );
     if (!spanishVoices.length) return null;
 
+    // Prefer an explicitly masculine Spanish voice when the device exposes one.
     const preferredMaleKeywords = [
-      "jorge",
-      "diego",
-      "carlos",
-      "pablo",
-      "raul",
-      "raúl",
-      "miguel",
-      "alvaro",
-      "álvaro",
-      "alonso",
-      "sebastian",
-      "sebastián",
-      "mateo",
-      "tomas",
-      "tomás",
-      "enrique",
-      "male",
-      "hombre",
-      "natural",
-      "google",
+      "jorge", "diego", "carlos", "pablo", "raul", "raúl", "miguel",
+      "alvaro", "álvaro", "alonso", "sebastian", "sebastián", "mateo",
+      "tomas", "tomás", "enrique", "male", "masculino", "hombre",
     ];
 
     for (const kw of preferredMaleKeywords) {
@@ -210,7 +194,15 @@ class SpanishVoiceEngine {
       if (match) return match;
     }
 
-    return spanishVoices[0];
+    // Prefer Latin-American Spanish for this birthday message. Browser voice
+    // metadata does not reliably expose gender, so avoid guessing from labels
+    // such as "Google" or "natural".
+    return (
+      spanishVoices.find((v) => v.lang.toLowerCase() === "es-co") ??
+      spanishVoices.find((v) => v.lang.toLowerCase() === "es-mx") ??
+      spanishVoices.find((v) => v.lang.toLowerCase() === "es-us") ??
+      spanishVoices[0]
+    );
   }
 
   private playWithSpeechSynthesis(text: string, runId: number) {
@@ -231,9 +223,9 @@ class SpanishVoiceEngine {
       if (this.activeRunId !== runId) return;
 
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "es-ES";
+      utterance.lang = "es-CO";
       utterance.rate = 0.94;
-      utterance.pitch = 0.88;
+      utterance.pitch = 0.82;
       utterance.volume = 1;
 
       const voice = this.pickBestSpanishMasculineVoice();

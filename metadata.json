@@ -1,0 +1,6 @@
+{
+  "name": "Para Yeribeth — Una Sorpresa Especial",
+  "description": "Un regalo digital interactivo de cumpleaños creado especialmente para Yeribeth, con narración en español, música de piano y celebración animada.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
